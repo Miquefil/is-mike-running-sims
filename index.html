@@ -71,6 +71,7 @@ footer a{color:inherit}
       </div>
       <label>What will you run?<textarea name="note" rows="3" placeholder="Job, expected CPU/RAM use…"></textarea></label>
       <input type="checkbox" name="botcheck" style="display:none" tabindex="-1" autocomplete="off">
+      <div class="h-captcha" data-captcha="true"></div>
       <button id="send">Send request</button>
       <div class="msg" id="formmsg" role="status"></div>
     </form>
@@ -91,6 +92,7 @@ footer a{color:inherit}
   </footer>
 </main>
 
+<script src="https://web3forms.com/client/script.js" async defer></script>
 <script>
 // ====== CONFIG: edit these three values ======
 const CFG = {
@@ -158,8 +160,11 @@ $("form").addEventListener("submit", async e => {
   e.preventDefault();
   const f = new FormData(e.target), m = $("formmsg");
   if (new Date(f.get("end")) <= new Date(f.get("start"))) { m.className = "msg err"; m.textContent = "The end time must be after the start time."; return; }
+  const captcha = f.get("h-captcha-response");
+  if (!captcha) { m.className = "msg err"; m.textContent = "Please complete the captcha first."; return; }
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const body = {
+    "h-captcha-response": captcha,
     access_key: CFG.web3formsKey,
     subject: `Server request from ${f.get("name")}`,
     from_name: "Monte Carlo status page",
@@ -175,6 +180,7 @@ $("form").addEventListener("submit", async e => {
     m.className = "msg ok"; m.textContent = "Request sent. Mike will reply by email."; e.target.reset();
   } catch { m.className = "msg err"; m.textContent = "Couldn't send the request. Try again in a moment."; }
   $("send").disabled = false;
+  try { hcaptcha.reset(); } catch {}
 });
 
 /* ---------- admin: commits status.json to the repo via GitHub API ---------- */
