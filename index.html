@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Is Mike running Monte Carlos?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e9eef3;--ink:#0f1b26;--mute:#51606e;--line:#c3cdd7;--panel:#f6f8fa;--busy:#d9431f;--idle:#1c7d54;--acc:var(--idle)}
+body.busy{--acc:var(--busy)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.55 "Bricolage Grotesque",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:clamp(20px,5vw,56px)}
+.hero{display:grid;grid-template-columns:1.2fr 1fr;gap:clamp(20px,5vw,56px);align-items:center;min-height:62vh}
+h1{font-size:clamp(20px,3vw,26px);font-weight:600;margin:0 0 12px;color:var(--mute)}
+.answer{font-size:clamp(88px,18vw,190px);line-height:.9;font-weight:800;letter-spacing:-.04em;color:var(--acc);margin:0}
+.detail{margin:18px 0 0;max-width:34ch;font-size:19px}
+.small{color:var(--mute);font-size:14px;margin-top:10px}
+.plot{background:var(--panel);border:2px solid var(--ink);padding:12px}
+canvas{display:block;width:100%;aspect-ratio:1}
+.pi{display:flex;justify-content:space-between;font-size:14px;color:var(--mute);margin-top:8px}
+section{border-top:2px solid var(--ink);margin-top:48px;padding-top:28px;display:grid;grid-template-columns:1fr 1.3fr;gap:clamp(20px,5vw,56px)}
+h2{margin:0;font-size:28px;line-height:1.1}
+form{display:grid;gap:14px}
+label{display:grid;gap:4px;font-weight:600;font-size:15px}
+input,textarea{font:inherit;padding:10px 12px;border:1.5px solid var(--ink);background:#fff;color:var(--ink);border-radius:0;width:100%}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+button{font:600 17px inherit;font-family:inherit;padding:12px 20px;border:2px solid var(--ink);background:var(--ink);color:#fff;cursor:pointer;justify-self:start}
+button.alt{background:transparent;color:var(--ink)}
+button:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.msg{min-height:1.5em;font-weight:600}
+.msg.err{color:var(--busy)}.msg.ok{color:var(--idle)}
+footer{margin-top:48px;font-size:14px;color:var(--mute)}
+footer a{color:inherit}
+#admin{display:none;margin-top:20px;padding:20px;background:var(--panel);border:2px dashed var(--ink)}
+#admin.open{display:grid;gap:14px}
+@media(max-width:760px){.hero,section{grid-template-columns:1fr}.hero{min-height:0}}
+</style>
+</head>
+<body>
+<main>
+  <div class="hero">
+    <div>
+      <h1>Is Mike running Monte Carlos?</h1>
+      <p class="answer" id="answer" aria-live="polite">…</p>
+      <p class="detail" id="detail">Checking the server.</p>
+      <p class="small" id="updated"></p>
+    </div>
+    <div class="plot">
+      <canvas id="cv" width="640" height="640" role="img" aria-label="Random points filling a quarter circle, estimating pi"></canvas>
+      <div class="pi"><span id="n">0 samples</span><span id="pi">π ≈ –</span></div>
+    </div>
+  </div>
+
+  <section id="request">
+    <div>
+      <h2>Need the server?</h2>
+      <p class="small" style="font-size:17px">Pick the window you'd like. Mike gets an email and will reply to you.</p>
+    </div>
+    <form id="form">
+      <div class="row">
+        <label>Your name<input name="name" required autocomplete="name"></label>
+        <label>Your email<input name="email" type="email" required autocomplete="email"></label>
+      </div>
+      <div class="row">
+        <label>From<input name="start" type="datetime-local" required></label>
+        <label>Until<input name="end" type="datetime-local" required></label>
+      </div>
+      <label>What will you run?<textarea name="note" rows="3" placeholder="Job, expected CPU/RAM use…"></textarea></label>
+      <input type="checkbox" name="botcheck" style="display:none" tabindex="-1" autocomplete="off">
+      <button id="send">Send request</button>
+      <div class="msg" id="formmsg" role="status"></div>
+    </form>
+  </section>
+
+  <footer>
+    Times are in your local timezone (<span id="tz"></span>). <a href="#" id="adminlink">Admin</a>
+    <div id="admin">
+      <label>GitHub token (stays in this browser)<input id="token" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+      <label>Message shown to visitors (optional)<input id="amsg" placeholder="Back around 18:00 CET"></label>
+      <label>Expected end (optional)<input id="auntil" type="datetime-local"></label>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button id="on" type="button">I'm running it</button>
+        <button id="off" type="button" class="alt">Server is free</button>
+      </div>
+      <div class="msg" id="adminmsg" role="status"></div>
+    </div>
+  </footer>
+</main>
+
+<script>
+// ====== CONFIG: edit these three values ======
+const CFG = {
+  owner: "YOUR_GITHUB_USERNAME",
+  repo: "is-mike-running-montecarlos",
+  branch: "main",
+  web3formsKey: "YOUR_WEB3FORMS_ACCESS_KEY"   // free key from web3forms.com, tied to your email
+};
+// =============================================
+const API = `https://api.github.com/repos/${CFG.owner}/${CFG.repo}/contents/status.json`;
+const $ = id => document.getElementById(id);
+$("tz").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/* ---------- status ---------- */
+let state = null;
+async function loadStatus() {
+  let s;
+  try {
+    const r = await fetch(`${API}?ref=${CFG.branch}&t=${Date.now()}`, {headers:{Accept:"application/vnd.github.raw+json"}});
+    if (!r.ok) throw 0;
+    s = await r.json();
+  } catch {
+    try { s = await (await fetch("status.json?t=" + Date.now())).json(); } catch { s = null; }
+  }
+  if (!s) { $("answer").textContent = "?"; $("detail").textContent = "Couldn't read the status. Try again in a minute."; return; }
+  if (!state || state.running !== s.running) { state = s; render(); resetPlot(); } else { state = s; render(); }
+}
+function fmt(iso) { return iso ? new Date(iso).toLocaleString([], {dateStyle:"medium", timeStyle:"short"}) : ""; }
+function render() {
+  document.body.classList.toggle("busy", !!state.running);
+  $("answer").textContent = state.running ? "Yes." : "No.";
+  let d = state.running ? "The server is busy right now." : "The server is free. Ask below if you need it.";
+  if (state.running && state.until) d += ` Expected to finish around ${fmt(state.until)}.`;
+  if (state.message) d += ` ${state.message}`;
+  $("detail").textContent = d;
+  $("updated").textContent = state.updated ? `Updated ${fmt(state.updated)}` : "";
+}
+loadStatus(); setInterval(loadStatus, 90000);
+
+/* ---------- Monte Carlo plot: running = sampling live, free = frozen ---------- */
+const cv = $("cv"), ctx = cv.getContext("2d"), W = cv.width;
+let inside = 0, total = 0;
+function resetPlot() {
+  inside = total = 0; ctx.clearRect(0, 0, W, W);
+  ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue("--ink"); ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, W, W, -Math.PI / 2, 0); ctx.stroke();
+  if (!state.running) for (let i = 0; i < 1500; i++) dot();
+  stats();
+}
+function dot() {
+  const x = Math.random(), y = Math.random(), hit = x * x + y * y <= 1;
+  total++; if (hit) inside++;
+  ctx.fillStyle = hit ? "#d9431f" : "#51606e";
+  ctx.fillRect(x * W, (1 - y) * W, 4, 4);
+}
+function stats() { $("n").textContent = total.toLocaleString() + " samples"; $("pi").textContent = total ? "π ≈ " + (4 * inside / total).toFixed(4) : "π ≈ –"; }
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+(function loop() {
+  if (state && state.running && !still && total < 60000) { for (let i = 0; i < 12; i++) dot(); stats(); }
+  requestAnimationFrame(loop);
+})();
+
+/* ---------- request form (Web3Forms -> your inbox) ---------- */
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = new FormData(e.target), m = $("formmsg");
+  if (new Date(f.get("end")) <= new Date(f.get("start"))) { m.className = "msg err"; m.textContent = "The end time must be after the start time."; return; }
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const body = {
+    access_key: CFG.web3formsKey,
+    subject: `Server request from ${f.get("name")}`,
+    from_name: "Monte Carlo status page",
+    name: f.get("name"), email: f.get("email"), replyto: f.get("email"),
+    from: `${f.get("start")} (${tz})`, until: `${f.get("end")} (${tz})`,
+    note: f.get("note"), botcheck: f.get("botcheck") ? "1" : ""
+  };
+  $("send").disabled = true; m.className = "msg"; m.textContent = "Sending…";
+  try {
+    const r = await fetch("https://api.web3forms.com/submit", {method:"POST", headers:{"Content-Type":"application/json", Accept:"application/json"}, body: JSON.stringify(body)});
+    const j = await r.json();
+    if (!j.success) throw 0;
+    m.className = "msg ok"; m.textContent = "Request sent. Mike will reply by email."; e.target.reset();
+  } catch { m.className = "msg err"; m.textContent = "Couldn't send the request. Try again in a moment."; }
+  $("send").disabled = false;
+});
+
+/* ---------- admin: commits status.json to the repo via GitHub API ---------- */
+$("adminlink").onclick = e => { e.preventDefault(); $("admin").classList.toggle("open"); $("token").value = localStorage.getItem("mc_token") || ""; };
+async function setStatus(running) {
+  const m = $("adminmsg"), token = $("token").value.trim();
+  if (!token) { m.className = "msg err"; m.textContent = "Paste your GitHub token first."; return; }
+  localStorage.setItem("mc_token", token);
+  const H = {Authorization: "Bearer " + token, Accept: "application/vnd.github+json"};
+  m.className = "msg"; m.textContent = "Saving…";
+  try {
+    const cur = await fetch(`${API}?ref=${CFG.branch}`, {headers: H});
+    if (!cur.ok) throw new Error("Can't read repo (check token and CONFIG).");
+    const sha = (await cur.json()).sha;
+    const until = $("auntil").value ? new Date($("auntil").value).toISOString() : null;
+    const status = {running, message: running ? $("amsg").value.trim() : "", until: running ? until : null, updated: new Date().toISOString()};
+    const put = await fetch(API, {method: "PUT", headers: H, body: JSON.stringify({
+      message: running ? "Server busy" : "Server free", branch: CFG.branch, sha,
+      content: btoa(unescape(encodeURIComponent(JSON.stringify(status, null, 2) + "\n")))
+    })});
+    if (!put.ok) throw new Error("Save failed (token needs Contents: write on this repo).");
+    m.className = "msg ok"; m.textContent = running ? "Marked as busy." : "Marked as free.";
+    loadStatus();
+  } catch (err) { m.className = "msg err"; m.textContent = err.message; }
+}
+$("on").onclick = () => setStatus(true);
+$("off").onclick = () => setStatus(false);
+</script>
+</body>
+</html>
